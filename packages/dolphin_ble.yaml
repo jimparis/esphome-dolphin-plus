@@ -50,22 +50,32 @@ text_sensor:
     dolphin_ble_id: dolphin_bridge
     kind: power_supply_mac
     name: Power Supply MAC
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: robot_state
     name: Robot State
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: pws_state
     name: PWS State
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: in_water_status
     name: In Water Status
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: pws_features
     name: PWS Features
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: filter_status
@@ -74,14 +84,20 @@ text_sensor:
     dolphin_ble_id: dolphin_bridge
     kind: wifi_ssid
     name: WiFi SSID
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: quick_features
     name: Quick Features
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_sw_version
     name: MU Software Version
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: active_fault
@@ -90,6 +106,15 @@ text_sensor:
     dolphin_ble_id: dolphin_bridge
     kind: delay_timer
     name: Delay Timer
+    entity_category: diagnostic
+    disabled_by_default: true
+
+binary_sensor:
+  - platform: dolphin_ble
+    dolphin_ble_id: dolphin_bridge
+    kind: cleaning_in_progress
+    name: Cleaning In Progress
+    device_class: running
 
 sensor:
   - platform: dolphin_ble
@@ -103,15 +128,17 @@ sensor:
     name: Configured Cycle Duration
     unit_of_measurement: "s"
     device_class: duration
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: cycle_start_time
-    name: Cycle Start Time
+    name: Cleaning Time Last Start
     device_class: timestamp
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: cycle_time_remaining
-    name: Cycle Time Remaining
+    name: Cleaning Time Remaining
     unit_of_measurement: "s"
     device_class: duration
 #  - platform: dolphin_ble
@@ -124,36 +151,52 @@ sensor:
     dolphin_ble_id: dolphin_bridge
     kind: robot_type
     name: Robot Type ID
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: turn_on_count
     name: Total Boot Count
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_flash_write_counter
     name: MU Flash Write Counter
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_pcb_runtime
     name: MU PCB Runtime
     unit_of_measurement: "h"
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_impeller_runtime
     name: MU Impeller Runtime
     unit_of_measurement: "h"
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_not_completed_cycles
     name: MU Not Completed Cycles
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: mu_climb_period
     name: MU Climb Period
+    entity_category: diagnostic
+    disabled_by_default: true
   - platform: dolphin_ble
     dolphin_ble_id: dolphin_bridge
     kind: sm_timezone
     name: SM Timezone Offset
+    entity_category: diagnostic
+    disabled_by_default: true
 
 button:
   - platform: dolphin_ble
@@ -224,6 +267,8 @@ switch:
     dolphin_ble_id: dolphin_bridge
     kind: protocol_debug_logging
     name: Protocol Debug Logging
+    entity_category: diagnostic
+    disabled_by_default: true
 
 text:
   - platform: dolphin_ble

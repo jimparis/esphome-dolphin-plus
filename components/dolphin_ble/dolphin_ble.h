@@ -11,6 +11,7 @@
 #include "esphome/core/component.h"
 
 #include "esphome/components/button/button.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/select/select.h"
 #include "esphome/components/sensor/sensor.h"
@@ -35,6 +36,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
  public:
   static constexpr size_t NUM_NUMERIC_SENSORS = 14;
   static constexpr size_t NUM_TEXT_SENSORS = 12;
+  static constexpr size_t NUM_BINARY_SENSORS = 1;
 
   void setup() override;
   void loop() override;
@@ -50,6 +52,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
 
   void set_numeric_sensor(uint8_t kind, sensor::Sensor *sensor);
   void set_text_sensor(uint8_t kind, text_sensor::TextSensor *sensor);
+  void set_binary_sensor(uint8_t kind, binary_sensor::BinarySensor *sensor);
   void set_cleaning_mode_select(select::Select *select);
   void set_manual_drive_direction_select(select::Select *select);
   void set_manual_drive_speed(float speed);
@@ -107,6 +110,10 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
     TEXT_ACTIVE_FAULT = 9,
     TEXT_DELAY_TIMER = 10,
     TEXT_POWER_SUPPLY_MAC = 11,
+  };
+
+  enum BinarySensorKind : uint8_t {
+    BINARY_CLEANING_IN_PROGRESS = 0,
   };
 
   static DolphinBle *instance_;
@@ -178,6 +185,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
 
   void publish_numeric_(uint8_t kind, float value);
   void publish_text_(uint8_t kind, const std::string &value);
+  void publish_binary_(uint8_t kind, bool value);
   void publish_current_cleaning_mode_(uint8_t mode);
   void publish_status_from_frame_(const std::vector<uint8_t> &frame);
   void publish_temperature_from_frame_(const std::vector<uint8_t> &frame);
@@ -250,6 +258,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
 
   std::array<sensor::Sensor *, NUM_NUMERIC_SENSORS> numeric_sensors_{};
   std::array<text_sensor::TextSensor *, NUM_TEXT_SENSORS> text_sensors_{};
+  std::array<binary_sensor::BinarySensor *, NUM_BINARY_SENSORS> binary_sensors_{};
   select::Select *cleaning_mode_select_{nullptr};
   select::Select *manual_drive_direction_select_{nullptr};
   uint8_t selected_cleaning_mode_{1};
@@ -260,6 +269,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   bool configured_cycle_times_known_{true};
   bool cycle_active_{false};
   uint32_t current_cycle_start_time_{0};
+  uint32_t current_cycle_duration_seconds_{0};
   uint32_t last_remaining_publish_{0};
   uint8_t selected_manual_drive_direction_{1};
   float selected_manual_drive_speed_{50.0f};

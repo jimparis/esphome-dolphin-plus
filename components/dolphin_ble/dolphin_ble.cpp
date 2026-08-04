@@ -59,6 +59,11 @@ void DolphinBle::set_text_sensor(uint8_t kind, text_sensor::TextSensor *sensor) 
     this->text_sensors_[kind] = sensor;
 }
 
+void DolphinBle::set_binary_sensor(uint8_t kind, binary_sensor::BinarySensor *sensor) {
+  if (kind < this->binary_sensors_.size())
+    this->binary_sensors_[kind] = sensor;
+}
+
 void DolphinBle::set_cleaning_mode_select(select::Select *select) {
   this->cleaning_mode_select_ = select;
 }
@@ -304,7 +309,7 @@ void DolphinBle::on_gattc_event_(esp_gattc_cb_event_t event, esp_gatt_if_t gattc
       this->last_temp_poll_ = 0;
       this->last_remaining_publish_ = 0;
       this->cycle_active_ = false;
-      this->current_cycle_start_time_ = 0;
+      this->publish_binary_(BINARY_CLEANING_IN_PROGRESS, false);
       this->publish_cycle_time_remaining_();
       this->rx_text_buffer_.clear();
       this->remote_service_start_ = 0;
@@ -1206,9 +1211,15 @@ void DolphinBle::publish_configured_cycle_duration_() {
 }
 
 void DolphinBle::publish_cycle_time_remaining_() {
-  uint32_t duration_seconds = 0;
-  if (!this->cycle_active_ || this->current_cycle_start_time_ == 0 ||
-      !this->get_configured_cycle_duration_seconds_(&duration_seconds)) {
+  if (!this->cycle_active_) {
+    this->publish_numeric_(NUMERIC_CYCLE_TIME_REMAINING, 0.0f);
+    return;
+  }
+
+  uint32_t duration_seconds = this->current_cycle_duration_seconds_;
+  if (duration_seconds == 0)
+    this->get_configured_cycle_duration_seconds_(&duration_seconds);
+  if (this->current_cycle_start_time_ == 0 || duration_seconds == 0) {
     this->publish_numeric_(NUMERIC_CYCLE_TIME_REMAINING, NAN);
     return;
   }
@@ -1221,12 +1232,21 @@ void DolphinBle::publish_cycle_time_remaining_() {
 
   uint32_t elapsed = now.timestamp - this->current_cycle_start_time_;
   uint32_t remaining = elapsed >= duration_seconds ? 0 : duration_seconds - elapsed;
+  // Recorder does not need a new state every two seconds. Publish whole minutes,
+  // rounded up so the value reaches zero at the actual end of the cycle.
+  if (remaining != 0)
+    remaining = ((remaining + 59) / 60) * 60;
   this->publish_numeric_(NUMERIC_CYCLE_TIME_REMAINING, static_cast<float>(remaining));
 }
 
 void DolphinBle::publish_text_(uint8_t kind, const std::string &value) {
   if (kind < this->text_sensors_.size() && this->text_sensors_[kind] != nullptr)
     this->text_sensors_[kind]->publish_state(value);
+}
+
+void DolphinBle::publish_binary_(uint8_t kind, bool value) {
+  if (kind < this->binary_sensors_.size() && this->binary_sensors_[kind] != nullptr)
+    this->binary_sensors_[kind]->publish_state(value);
 }
 
 void DolphinBle::publish_current_cleaning_mode_(uint8_t mode) {
@@ -1317,34 +1337,45 @@ void DolphinBle::publish_status_from_frame_(const std::vector<uint8_t> &frame) {
     this->publish_text_(TEXT_ACTIVE_FAULT, "OK");
   }
 
-  if (payload_len >= 14) {
+  if (payload_len >= 15) {
     // Cycle information contains cycle type/time, device uptime, and UTC
-    // cycle start time. With the ACK at raw payload[0], the UTC field is raw
-    // payload bytes 11-14.
+    // cycle start time. With the ACK at raw payload[0], the duration is raw
+    // payload bytes 5-6 and the UTC field is raw payload bytes 11-14.
+    uint16_t duration_minutes = read_u16_be_(payload + 5);
     uint32_t start_time = read_u32_be_(payload + 11);
-    bool cycle_active = payload[2] == 0x05 || payload[1] == 0x01 || payload[1] == 0x02 || payload[1] == 0x03;
+    bool duration_sane = duration_minutes > 0 && duration_minutes != 0xffff && duration_minutes <= 24 * 60;
     bool timestamp_sane = start_time >= 1577836800UL && start_time <= 4102444800UL;
-    if (!cycle_active || !timestamp_sane) {
-      this->cycle_active_ = false;
-      this->current_cycle_start_time_ = 0;
-      this->publish_numeric_(NUMERIC_CYCLE_START_TIME, NAN);
-      this->publish_cycle_time_remaining_();
-    } else {
-      bool too_far_in_future = false;
-      auto now = this->get_valid_time_();
-      too_far_in_future = now.is_valid() && start_time > now.timestamp + 86400UL;
-      if (too_far_in_future) {
-        this->cycle_active_ = false;
-        this->current_cycle_start_time_ = 0;
-        this->publish_numeric_(NUMERIC_CYCLE_START_TIME, NAN);
-        this->publish_cycle_time_remaining_();
-      } else {
-        this->cycle_active_ = true;
-        this->current_cycle_start_time_ = start_time;
-        this->publish_numeric_(NUMERIC_CYCLE_START_TIME, static_cast<float>(start_time));
-        this->publish_cycle_time_remaining_();
-      }
+    auto now = this->get_valid_time_();
+    bool timestamp_not_future = timestamp_sane && (!now.is_valid() || start_time <= now.timestamp + 300UL);
+
+    uint32_t duration_seconds = 0;
+    if (duration_sane)
+      duration_seconds = static_cast<uint32_t>(duration_minutes) * 60UL;
+    if (duration_seconds == 0)
+      this->get_configured_cycle_duration_seconds_(&duration_seconds);
+
+    bool within_cycle_window = false;
+    if (now.is_valid() && timestamp_not_future && duration_seconds != 0 && now.timestamp >= start_time)
+      within_cycle_window = now.timestamp - start_time < duration_seconds;
+
+    // Some power supplies report Robot State 0x07 (Not Connected) while the
+    // robot is physically cleaning. PWS Active plus a fresh cycle timestamp is
+    // the reliable signal in that case. Explicit running states remain valid.
+    bool explicitly_active = payload[2] == 0x05 || payload[1] == 0x01 || payload[1] == 0x02 ||
+                             payload[1] == 0x03;
+    bool inferred_active = payload[2] == 0x01 && within_cycle_window;
+    this->cycle_active_ = explicitly_active || inferred_active;
+
+    if (timestamp_not_future) {
+      this->current_cycle_start_time_ = start_time;
+      this->publish_numeric_(NUMERIC_CYCLE_START_TIME, static_cast<float>(start_time));
     }
+    if (duration_seconds != 0) {
+      this->current_cycle_duration_seconds_ = duration_seconds;
+      this->publish_numeric_(NUMERIC_CYCLE_DURATION, static_cast<float>(duration_seconds));
+    }
+    this->publish_binary_(BINARY_CLEANING_IN_PROGRESS, this->cycle_active_);
+    this->publish_cycle_time_remaining_();
   }
 }
 
