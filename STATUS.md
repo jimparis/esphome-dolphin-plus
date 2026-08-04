@@ -62,9 +62,10 @@ request too quickly. This became frequent after system-status polling moved to
 a two-second cadence because an interactive LED write could be transmitted on
 the loop pass immediately after a poll response. The command queue enforces a
 two-second gap between every transmission, matching the official app's
-serialized request behavior while retaining the two-second status cadence.
+serialized request behavior. Routine status polling now runs every ten seconds,
+while controls still queue an immediate refresh through the paced command queue.
 
-Start and stop cleaning commands are also treated as write-only on the reference unit: they can take effect physically without producing the expected clean response frame. After control writes, the component queues an immediate `system_status` refresh and then continues the normal 2-second status polling cadence.
+Start and stop cleaning commands are also treated as write-only on the reference unit: they can take effect physically without producing the expected clean response frame. After control writes, the component queues an immediate `system_status` refresh and then continues the normal 10-second status polling cadence.
 
 Timezone, RTC sync, and cloud-connection-status writes are treated as write-only. The reference unit applies or accepts them without returning clean response frames, so waiting for ACKs only delays initialization. Command timeout warnings are hidden unless `Protocol Debug Logging` is enabled.
 

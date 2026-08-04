@@ -346,7 +346,9 @@ void DolphinBle::handle_polling_() {
 
   // Polls are deduplicated against queued/in-flight commands. This prevents
   // simultaneous status, MU and temperature requests at the 30-second boundary.
-  if (now - this->last_status_poll_ >= 2000) {
+  // Ten seconds keeps HA reasonably fresh without continuously occupying the
+  // PWS command channel. Controls still queue an immediate status refresh.
+  if (now - this->last_status_poll_ >= 10000) {
     this->queue_command_frame_(0x07, 0xFFF8, nullptr, 0, "system_status", true);
     this->last_status_poll_ = now;
   }
@@ -514,9 +516,9 @@ void DolphinBle::handle_command_queue_() {
 
   auto &pending = this->command_queue_.front();
   uint32_t now = millis();
-  // The PWS rejects frames sent too soon after the preceding command. This is
-  // especially easy to hit with the two-second status poll: an interactive
-  // write can otherwise follow a poll response on the very next loop pass.
+  // The PWS rejects frames sent too soon after the preceding command. An
+  // interactive write can otherwise follow a poll response on the next loop
+  // pass.
   // The official app serializes its requests, so apply the same pacing to all
   // commands, including write-only FFF7 controls.
   if (this->last_command_sent_at_ != 0 && now - this->last_command_sent_at_ < 2000)
