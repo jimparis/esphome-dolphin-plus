@@ -514,6 +514,13 @@ void DolphinBle::handle_command_queue_() {
 
   auto &pending = this->command_queue_.front();
   uint32_t now = millis();
+  // The PWS rejects frames sent too soon after the preceding command. This is
+  // especially easy to hit with the two-second status poll: an interactive
+  // write can otherwise follow a poll response on the very next loop pass.
+  // The official app serializes its requests, so apply the same pacing to all
+  // commands, including write-only FFF7 controls.
+  if (this->last_command_sent_at_ != 0 && now - this->last_command_sent_at_ < 2000)
+    return;
   if (pending.sent_at != 0 && now - pending.sent_at < 2000)
     return;
   if (pending.attempts >= 2) {
@@ -525,6 +532,7 @@ void DolphinBle::handle_command_queue_() {
 
   pending.attempts++;
   pending.sent_at = now == 0 ? 1 : now;
+  this->last_command_sent_at_ = pending.sent_at;
   this->tx_text_buffer_ = pending.text;
   if (this->protocol_debug_logging_) {
     ESP_LOGI(TAG, "Sending command %s opcode=0x%02x dest=0x%04x attempt=%u text=\"%s\"",
@@ -1469,6 +1477,13 @@ void DolphinBle::publish_mu_data_from_frame_(const std::vector<uint8_t> &frame) 
       this->telemetry_led_enabled_ = led_on;
       this->telemetry_led_intensity_ = led_intensity;
       this->telemetry_led_mode_ = led_mode;
+      // Telemetry is authoritative. In particular, replace a previously
+      // requested value when the PWS did not retain it so the same command can
+      // be retried instead of being dropped by the duplicate-write guard.
+      this->last_led_enabled_ = led_on;
+      this->last_led_intensity_ = led_intensity;
+      this->last_led_mode_ = led_mode;
+      this->last_led_initialized_ = true;
       auto call = this->led_light_->make_call();
       call.set_state(led_on);
       call.set_brightness(static_cast<float>(led_intensity) / 100.0f);
