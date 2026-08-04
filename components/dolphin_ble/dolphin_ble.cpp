@@ -1456,7 +1456,19 @@ void DolphinBle::publish_mu_data_from_frame_(const std::vector<uint8_t> &frame) 
                led_intensity, led_effect.c_str());
     }
     if (this->led_light_ != nullptr) {
-      this->is_telemetry_sync_ = true;
+      uint8_t led_mode = 0x01;
+      if (led_effect == "Disco") {
+        led_mode = 0x03;
+      } else if (led_effect == "Constant") {
+        led_mode = 0x02;
+      }
+      // LightCall applies the output write asynchronously from call.perform().
+      // Remember these values until write_led_state() consumes them so a
+      // telemetry update is never echoed to the robot as a command.
+      this->led_telemetry_write_pending_ = true;
+      this->telemetry_led_enabled_ = led_on;
+      this->telemetry_led_intensity_ = led_intensity;
+      this->telemetry_led_mode_ = led_mode;
       auto call = this->led_light_->make_call();
       call.set_state(led_on);
       call.set_brightness(static_cast<float>(led_intensity) / 100.0f);
@@ -1464,7 +1476,6 @@ void DolphinBle::publish_mu_data_from_frame_(const std::vector<uint8_t> &frame) 
         call.set_effect(led_effect);
       }
       call.perform();
-      this->is_telemetry_sync_ = false;
     }
   }
 }
@@ -1688,10 +1699,6 @@ void DolphinBleNumber::control(float value) {
 }
 
 void DolphinBle::write_led_state(light::LightState *state) {
-  if (this->is_telemetry_sync_) {
-    return;
-  }
-
   light::LightColorValues values = state->current_values;
   bool enabled = values.is_on();
   float brightness = values.get_brightness(); // 0.0 to 1.0
@@ -1704,6 +1711,15 @@ void DolphinBle::write_led_state(light::LightState *state) {
     mode = 0x01;
   } else if (effect == "Disco") {
     mode = 0x03;
+  }
+
+  if (this->led_telemetry_write_pending_) {
+    this->led_telemetry_write_pending_ = false;
+    if (enabled == this->telemetry_led_enabled_ &&
+        intensity == this->telemetry_led_intensity_ &&
+        mode == this->telemetry_led_mode_) {
+      return;
+    }
   }
 
   if (this->last_led_initialized_ &&

@@ -274,7 +274,10 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   uint8_t selected_manual_drive_direction_{1};
   float selected_manual_drive_speed_{50.0f};
   light::LightState *led_light_{nullptr};
-  bool is_telemetry_sync_{false};
+  bool led_telemetry_write_pending_{false};
+  bool telemetry_led_enabled_{false};
+  uint8_t telemetry_led_intensity_{0};
+  uint8_t telemetry_led_mode_{0};
   bool last_led_enabled_{false};
   uint8_t last_led_intensity_{0};
   uint8_t last_led_mode_{0};
