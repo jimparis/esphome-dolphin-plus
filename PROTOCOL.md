@@ -279,9 +279,10 @@ Configures the schedule for Monday through Sunday.
 `SM/62/1` contains an inconsistent `request_length: 25` declaration for this command. Its field map defines one repeat byte, one trigger byte, and 35 bytes of day operations, and the mapped serializer consequently builds 37 bytes (`0x25`). Treat the decimal 25 metadata value as erroneous; the frame length field and actual payload must be 37 bytes.
 
 On the reference quick-weekly power supply, an all-disabled program is ACKed but
-the next SM read restores every day as enabled. To globally disable autonomous
-scheduling, send `FFF9/0B` with quick-feature bits 0-2 cleared; those bits are
-the every-day, every-two-days, and every-three-days weekly timer modes.
+the next SM read restores every day as enabled. `FFF9/0B` with quick-feature
+bits 0-2 cleared is the remaining candidate for globally disabling autonomous
+scheduling; those bits are the every-day, every-two-days, and every-three-days
+weekly timer modes. This path still requires live verification.
 
 ### Set Single Day Weekly Program
 Configures the schedule for a single day of the week.

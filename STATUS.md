@@ -15,7 +15,7 @@ Current status of the ESPHome Maytronics Dolphin BLE integration.
 - The custom LED light supports on/off, brightness from 0-100%, and the `Blinking`, `Constant`, and `Disco` effects.
 - Status, SM, and MU requests are coordinated by the C++ component. Temperature polling remains disabled pending a valid, non-disruptive response from this unit.
 - Schedule edits use the supported bulk `FFF9/45` command, wait ten seconds for its asynchronous flash update, and then perform an independent SM readback. The current vendor app reserves `FFF9/47` for smart/regular advanced-weekly feature profiles; the reference power supply produces a malformed low-level BLE packet and no state change when it receives that command.
-- The `Disable On-Device Schedule` button clears weekly-timer bits 0-2 through `FFF9/0B` while preserving unrelated quick-button features. This is the reliable global disable for the reference quick-weekly power supply, whose firmware ACKs an all-disabled `/45` program but restores every day on the next SM read.
+- The `Disable On-Device Schedule` button clears weekly-timer bits 0-2 through `FFF9/0B` while preserving unrelated quick-button features. It is available for an isolated global-disable test on the reference quick-weekly power supply, whose firmware ACKs an all-disabled `/45` program but restores every day on the next SM read.
 - BLE session health checks recover connection attempts or dual-role session setup after 30 seconds, and recover an established session after 60 seconds without a valid protocol frame. Reconnect attempts use a five-second backoff.
 
 ## Protocol Layouts
