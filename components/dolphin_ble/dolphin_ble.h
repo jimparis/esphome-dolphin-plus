@@ -76,6 +76,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   void set_protocol_debug_logging_state(bool state);
   void set_day_time_option(uint8_t day, const std::string &value);
   void set_day_mode_option(uint8_t day, const std::string &value);
+  void send_single_day_schedule_(uint8_t day);
   void send_weekly_schedule_();
   void parse_weekly_timer_response_(const std::vector<uint8_t> &frame);
 
@@ -134,6 +135,9 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   bool has_dolphin_service_(const esp32_ble_tracker::ESPBTDevice &device) const;
   void set_remote_address_(const uint8_t *address, esp_ble_addr_type_t address_type);
   void publish_remote_mac_();
+  void handle_connection_health_();
+  void request_session_recovery_(const char *reason);
+  void reset_client_session_();
   void maybe_connect_();
   void maybe_start_gatt_();
   void create_local_server_(esp_gatt_if_t gatts_if);
@@ -217,6 +221,14 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   bool in_water_capability_known_{false};
   bool in_water_capable_{false};
   bool temperature_supported_{false};
+  bool session_recovery_requested_{false};
+  const char *session_recovery_reason_{nullptr};
+  uint32_t connect_started_at_{0};
+  uint32_t client_connected_at_{0};
+  uint32_t session_ready_at_{0};
+  uint32_t last_valid_frame_at_{0};
+  uint32_t disconnect_requested_at_{0};
+  uint32_t next_connect_allowed_at_{0};
 
   esp_gatt_if_t gatts_if_{ESP_GATT_IF_NONE};
   esp_gatt_if_t gattc_if_{ESP_GATT_IF_NONE};

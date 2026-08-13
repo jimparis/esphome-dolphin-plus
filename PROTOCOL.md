@@ -57,6 +57,11 @@ IOT requests are serialized through a single-command queue. The initialization o
 
 Normal IOT requests use a two-second timeout and two send/parse attempts. When the request queue is empty, unsolicited status, temperature, and Wi-Fi-list frames are dispatched by destination/opcode. Implementations may continue dispatching a valid non-matching frame while a request is in flight, but it must not complete the in-flight request.
 
+The two sides of the dual-role BLE session can fail independently. The ESPHome
+implementation closes and rebuilds the complete session if the reverse GATT
+server connection drops, setup does not complete within 30 seconds, or an
+otherwise-ready session receives no valid protocol frame for 60 seconds.
+
 ---
 
 ## 2. IOT Packet Framing (Outbound & Inbound)
@@ -282,6 +287,12 @@ Configures the schedule for a single day of the week.
   - Byte 5: Minute (0-59, or -1/`FF` if disabled)
   - Byte 6: Cleaning Mode (`CleanMode` value)
 - **Envelope Command**: `03:ab03fff9470007[repeat][trigger][day][enabled][hour][minute][mode][checksum]`
+
+Use this command for interactive per-day edits. On the reference power supply,
+the bulk `FFF9/45` command returns a success response containing the requested
+day values, but a subsequent `get_sm_data` read shows that those day changes
+were not persisted. `FFF9/47` persists the selected day and should be followed
+by an SM readback for confirmation.
 
 ### Set timezone and real-time clock
 

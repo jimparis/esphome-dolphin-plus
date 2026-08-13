@@ -19,6 +19,11 @@ constexpr const char *IOT_SERVICE_UUID = "fd5abba0-3935-11e5-85a6-0002a5d5c51b";
 constexpr const char *IOT_CHAR_UUID = "fd5abba1-3935-11e5-85a6-0002a5d5c51b";
 constexpr const char *CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb";
 constexpr uint16_t INVALID_HANDLE = 0;
+constexpr uint32_t CONNECT_TIMEOUT_MS = 30000;
+constexpr uint32_t SESSION_SETUP_TIMEOUT_MS = 30000;
+constexpr uint32_t SESSION_RESPONSE_TIMEOUT_MS = 60000;
+constexpr uint32_t DISCONNECT_TIMEOUT_MS = 10000;
+constexpr uint32_t RECONNECT_BACKOFF_MS = 5000;
 }  // namespace
 
 DolphinBle *DolphinBle::instance_ = nullptr;
@@ -74,6 +79,7 @@ void DolphinBle::set_manual_drive_direction_select(select::Select *select) {
 
 void DolphinBle::loop() {
   this->maybe_start_gatt_();
+  this->handle_connection_health_();
   this->maybe_connect_();
 
   std::vector<std::vector<uint8_t>> local_queue;
@@ -204,6 +210,8 @@ void DolphinBle::on_gatts_event_(esp_gatts_cb_event_t event, esp_gatt_if_t gatts
       this->local_notify_enabled_ = false;
       ESP_LOGW(TAG, "Remote peer disconnected from local GATT server, reason=0x%02x",
                param->disconnect.reason);
+      if (this->client_connected_)
+        this->request_session_recovery_("reverse GATT server connection dropped");
       break;
 
     case ESP_GATTS_CONF_EVT:
@@ -246,10 +254,14 @@ void DolphinBle::on_gattc_event_(esp_gattc_cb_event_t event, esp_gatt_if_t gattc
                param->open.conn_id, param->open.mtu);
       if (param->open.status == ESP_GATT_OK) {
         this->client_connected_ = true;
+        this->client_connected_at_ = millis() == 0 ? 1 : millis();
+        this->disconnect_requested_at_ = 0;
         this->gattc_conn_id_ = param->open.conn_id;
         esp_ble_gattc_search_service(gattc_if, this->gattc_conn_id_, nullptr);
       } else {
         this->connect_started_ = false;
+        this->connect_started_at_ = 0;
+        this->next_connect_allowed_at_ = millis() + RECONNECT_BACKOFF_MS;
       }
       break;
 
@@ -297,25 +309,7 @@ void DolphinBle::on_gattc_event_(esp_gattc_cb_event_t event, esp_gatt_if_t gattc
 
     case ESP_GATTC_DISCONNECT_EVT:
       ESP_LOGW(TAG, "GATTC disconnected, reason=0x%02x", param->disconnect.reason);
-      this->client_connected_ = false;
-      this->connect_started_ = false;
-      this->notify_registered_ = false;
-      this->cccd_written_ = false;
-      this->mtu_done_ = false;
-      this->initialization_queued_ = false;
-      this->command_queue_.clear();
-      this->last_status_poll_ = 0;
-      this->last_mu_poll_ = 0;
-      this->last_temp_poll_ = 0;
-      this->last_remaining_publish_ = 0;
-      this->cycle_active_ = false;
-      this->publish_binary_(BINARY_CLEANING_IN_PROGRESS, false);
-      this->publish_cycle_time_remaining_();
-      this->rx_text_buffer_.clear();
-      this->remote_service_start_ = 0;
-      this->remote_service_end_ = 0;
-      this->remote_char_handle_ = 0;
-      this->remote_cccd_handle_ = 0;
+      this->reset_client_session_();
       break;
 
     default:
@@ -647,8 +641,10 @@ void DolphinBle::maybe_log_complete_text_frame_() {
       }
     }
 
-    if (calculated == received)
+    if (calculated == received) {
+      this->last_valid_frame_at_ = millis();
       this->parse_robot_text_frame_(frame);
+    }
 
     this->rx_text_buffer_.erase(0, expected_text_len);
   }
@@ -709,6 +705,8 @@ void DolphinBle::parse_robot_text_frame_(const std::vector<uint8_t> &frame) {
   }
   if (dest == 0xFFF9 && opcode == 0x47) {
     ESP_LOGI(TAG, "Single day schedule updated and confirmed by PWS.");
+    const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
+    this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
     return;
   }
 
@@ -807,6 +805,104 @@ void DolphinBle::publish_remote_mac_() {
   this->publish_text_(TEXT_POWER_SUPPLY_MAC, format_mac_addr_upper(this->remote_bda_, mac));
 }
 
+void DolphinBle::request_session_recovery_(const char *reason) {
+  if (!this->session_recovery_requested_) {
+    ESP_LOGW(TAG, "Requesting Dolphin BLE session recovery: %s", reason);
+    this->session_recovery_reason_ = reason;
+  }
+  this->session_recovery_requested_ = true;
+}
+
+void DolphinBle::reset_client_session_() {
+  this->client_connected_ = false;
+  this->connect_started_ = false;
+  this->notify_registered_ = false;
+  this->cccd_written_ = false;
+  this->mtu_done_ = false;
+  this->gatts_peer_connected_ = false;
+  this->local_notify_enabled_ = false;
+  this->initialization_queued_ = false;
+  this->session_recovery_requested_ = false;
+  this->session_recovery_reason_ = nullptr;
+  this->connect_started_at_ = 0;
+  this->client_connected_at_ = 0;
+  this->session_ready_at_ = 0;
+  this->last_valid_frame_at_ = 0;
+  this->disconnect_requested_at_ = 0;
+  this->next_connect_allowed_at_ = millis() + RECONNECT_BACKOFF_MS;
+  this->command_queue_.clear();
+  this->last_command_sent_at_ = 0;
+  this->last_status_poll_ = 0;
+  this->last_mu_poll_ = 0;
+  this->last_temp_poll_ = 0;
+  this->last_remaining_publish_ = 0;
+  this->cycle_active_ = false;
+  this->publish_binary_(BINARY_CLEANING_IN_PROGRESS, false);
+  this->publish_cycle_time_remaining_();
+  this->rx_text_buffer_.clear();
+  this->remote_service_start_ = 0;
+  this->remote_service_end_ = 0;
+  this->remote_char_handle_ = 0;
+  this->remote_cccd_handle_ = 0;
+}
+
+void DolphinBle::handle_connection_health_() {
+  uint32_t now = millis();
+
+  if (this->connect_started_ && !this->client_connected_ &&
+      now - this->connect_started_at_ >= CONNECT_TIMEOUT_MS) {
+    ESP_LOGW(TAG, "Dolphin GATT connection attempt timed out");
+    // ESP-IDF no longer exposes gattc_cancel_open. A GAP disconnect safely
+    // tears down a partially-created ACL link; it is harmless if none exists.
+    esp_ble_gap_disconnect(this->remote_bda_);
+    this->connect_started_ = false;
+    this->connect_started_at_ = 0;
+    this->next_connect_allowed_at_ = now + RECONNECT_BACKOFF_MS;
+  }
+
+  if (this->client_connected_) {
+    bool ready = this->gatts_peer_connected_ && this->local_notify_enabled_ && this->mtu_done_;
+    if (ready) {
+      if (this->session_ready_at_ == 0)
+        this->session_ready_at_ = now;
+      uint32_t response_anchor = this->last_valid_frame_at_ != 0 ? this->last_valid_frame_at_
+                                                                 : this->session_ready_at_;
+      if (now - response_anchor >= SESSION_RESPONSE_TIMEOUT_MS)
+        this->request_session_recovery_("no valid protocol response for 60 seconds");
+    } else {
+      this->session_ready_at_ = 0;
+      if (now - this->client_connected_at_ >= SESSION_SETUP_TIMEOUT_MS)
+        this->request_session_recovery_("dual-role GATT session did not become ready");
+    }
+  }
+
+  if (!this->session_recovery_requested_)
+    return;
+
+  if (!this->client_connected_) {
+    this->reset_client_session_();
+    return;
+  }
+
+  if (this->disconnect_requested_at_ == 0) {
+    ESP_LOGW(TAG, "Closing unhealthy Dolphin BLE session: %s",
+             this->session_recovery_reason_ != nullptr ? this->session_recovery_reason_ : "unknown reason");
+    esp_err_t err = esp_ble_gattc_close(this->gattc_if_, this->gattc_conn_id_);
+    if (err == ESP_OK) {
+      this->disconnect_requested_at_ = now == 0 ? 1 : now;
+      return;
+    }
+    ESP_LOGE(TAG, "esp_ble_gattc_close failed: %s", esp_err_to_name(err));
+    this->reset_client_session_();
+    return;
+  }
+
+  if (now - this->disconnect_requested_at_ >= DISCONNECT_TIMEOUT_MS) {
+    ESP_LOGW(TAG, "Timed out waiting for unhealthy Dolphin BLE session to close; retrying cleanly");
+    this->reset_client_session_();
+  }
+}
+
 void DolphinBle::maybe_connect_() {
   if (!this->remote_address_ready_) {
     if (this->auto_discovery_enabled_ && !this->logged_waiting_for_discovery_) {
@@ -821,13 +917,22 @@ void DolphinBle::maybe_connect_() {
     return;
   }
 
+  uint32_t now = millis();
+  if (this->next_connect_allowed_at_ != 0 &&
+      static_cast<int32_t>(now - this->next_connect_allowed_at_) < 0) {
+    return;
+  }
+
   char mac[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
   ESP_LOGI(TAG, "Opening direct GATT client connection to %s", format_mac_addr_upper(this->remote_bda_, mac));
   this->connect_started_ = true;
+  this->connect_started_at_ = now == 0 ? 1 : now;
   esp_err_t err = esp_ble_gattc_open(this->gattc_if_, this->remote_bda_, this->remote_addr_type_, true);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "esp_ble_gattc_open failed: %s", esp_err_to_name(err));
     this->connect_started_ = false;
+    this->connect_started_at_ = 0;
+    this->next_connect_allowed_at_ = now + RECONNECT_BACKOFF_MS;
   }
 }
 
@@ -1786,7 +1891,7 @@ void DolphinBle::set_day_time_option(uint8_t day, const std::string &value) {
       return;
     this->day_hour_[day] = hour;
     this->day_minute_[day] = minute;
-    this->send_weekly_schedule_();
+    this->send_single_day_schedule_(day);
   } else {
     ESP_LOGE(TAG, "Invalid time format: %s. Use HH:MM", value.c_str());
   }
@@ -1806,7 +1911,29 @@ void DolphinBle::set_day_mode_option(uint8_t day, const std::string &value) {
 
   this->day_enabled_[day] = enabled;
   this->day_mode_[day] = mode;
-  this->send_weekly_schedule_();
+  this->send_single_day_schedule_(day);
+}
+
+void DolphinBle::send_single_day_schedule_(uint8_t day) {
+  if (day >= 7)
+    return;
+
+  // FFF9/47 is the controller's durable per-day update. The bulk FFF9/45
+  // command returns a successful echo on the reference power supply but its
+  // day changes are not retained in SM storage.
+  uint8_t payload[] = {
+      static_cast<uint8_t>(this->schedule_repeat_ ? 0x00 : 0x01),
+      this->schedule_trigger_by_,
+      static_cast<uint8_t>(day + 1),  // Sunday=1 ... Saturday=7
+      static_cast<uint8_t>(this->day_enabled_[day] ? 0x01 : 0x00),
+      this->day_enabled_[day] ? this->day_hour_[day] : static_cast<uint8_t>(0xff),
+      this->day_enabled_[day] ? this->day_minute_[day] : static_cast<uint8_t>(0xff),
+      this->day_mode_[day],
+  };
+  ESP_LOGI(TAG, "Sending single-day schedule: day=%u enabled=%d time=%02u:%02u mode=%u repeat=%d",
+           day + 1, this->day_enabled_[day], this->day_hour_[day], this->day_minute_[day],
+           this->day_mode_[day], this->schedule_repeat_);
+  this->send_command_frame_(0x47, 0xFFF9, payload, sizeof(payload), "set_single_day_timer");
 }
 
 void DolphinBle::send_weekly_schedule_() {

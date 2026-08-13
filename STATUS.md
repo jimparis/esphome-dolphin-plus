@@ -14,6 +14,8 @@ Current status of the ESPHome Maytronics Dolphin BLE integration.
 - BLE advertisement relay is enabled with passive scanning and without Home Assistant active GATT proxy connections.
 - The custom LED light supports on/off, brightness from 0-100%, and the `Blinking`, `Constant`, and `Disco` effects.
 - Status, SM, and MU requests are coordinated by the C++ component. Temperature polling remains disabled pending a valid, non-disruptive response from this unit.
+- Per-day schedule edits use the dedicated `FFF9/47` command and queue an SM readback after acknowledgement. The reference power supply acknowledges bulk `FFF9/45` day edits but does not retain them.
+- BLE session health checks recover connection attempts or dual-role session setup after 30 seconds, and recover an established session after 60 seconds without a valid protocol frame. Reconnect attempts use a five-second backoff.
 
 ## Protocol Layouts
 
@@ -67,11 +69,20 @@ while controls still queue an immediate refresh through the paced command queue.
 
 Start and stop cleaning commands are also treated as write-only on the reference unit: they can take effect physically without producing the expected clean response frame. After control writes, the component queues an immediate `system_status` refresh and then continues the normal 10-second status polling cadence.
 
+### Dual-role session recovery
+
+The Dolphin protocol requires both an ESP32 GATT-client connection to the power
+supply and a reverse connection from the power supply to the ESP32's local GATT
+server. Either half can disappear without the other immediately reporting a
+disconnect. The component treats loss of the reverse connection as a failed
+session and closes the remaining client side before reconnecting. It also
+bounds connection and session setup at 30 seconds and requires at least one
+valid protocol frame every 60 seconds once ready. A five-second reconnect
+backoff prevents a nonresponsive power supply from being hammered.
+
 Timezone, RTC sync, and cloud-connection-status writes are treated as write-only. The reference unit applies or accepts them without returning clean response frames, so waiting for ACKs only delays initialization. Command timeout warnings are hidden unless `Protocol Debug Logging` is enabled.
 
 ## Future Work
 
-- Add read-only schedule and start-delay entities.
-- Add validated schedule and start-delay write controls.
-- Add a derived binary `Cleaning in Progress` sensor.
+- Add validated start-delay write controls.
 - Separate the public importable ESPHome template from the local development configuration.
