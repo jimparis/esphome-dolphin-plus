@@ -76,7 +76,6 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   void set_protocol_debug_logging_state(bool state);
   void set_day_time_option(uint8_t day, const std::string &value);
   void set_day_mode_option(uint8_t day, const std::string &value);
-  void send_single_day_schedule_(uint8_t day);
   void send_weekly_schedule_();
   void parse_weekly_timer_response_(const std::vector<uint8_t> &frame);
 

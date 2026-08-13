@@ -532,10 +532,10 @@ void DolphinBle::handle_command_queue_() {
   pending.sent_at = now == 0 ? 1 : now;
   this->last_command_sent_at_ = pending.sent_at;
   // Schedule writes update PWS flash asynchronously and are especially prone
-  // to being lost if another request follows immediately. Give FFF9/47 a
+  // to being lost if another request follows immediately. Give FFF9/45 a
   // quiet settling window before its independent SM verification read.
   this->last_command_gap_ms_ =
-      (pending.destination == 0xFFF9 && pending.opcode == 0x47) ? SCHEDULE_WRITE_SETTLE_MS : MIN_COMMAND_GAP_MS;
+      (pending.destination == 0xFFF9 && pending.opcode == 0x45) ? SCHEDULE_WRITE_SETTLE_MS : MIN_COMMAND_GAP_MS;
   this->tx_text_buffer_ = pending.text;
   if (this->protocol_debug_logging_) {
     ESP_LOGI(TAG, "Sending command %s opcode=0x%02x dest=0x%04x attempt=%u text=\"%s\"",
@@ -710,11 +710,6 @@ void DolphinBle::parse_robot_text_frame_(const std::vector<uint8_t> &frame) {
     this->parse_weekly_timer_response_(frame);
     return;
   }
-  if (dest == 0xFFF9 && opcode == 0x47) {
-    ESP_LOGI(TAG, "Single day schedule updated and confirmed by PWS.");
-    return;
-  }
-
   ESP_LOGD(TAG, "Unrecognized robot response dest=0x%04x opcode=0x%02x payload_len=%u", dest, opcode,
            static_cast<unsigned>(payload_len));
   (void) payload;
@@ -1897,7 +1892,7 @@ void DolphinBle::set_day_time_option(uint8_t day, const std::string &value) {
       return;
     this->day_hour_[day] = hour;
     this->day_minute_[day] = minute;
-    this->send_single_day_schedule_(day);
+    this->send_weekly_schedule_();
   } else {
     ESP_LOGE(TAG, "Invalid time format: %s. Use HH:MM", value.c_str());
   }
@@ -1914,33 +1909,7 @@ void DolphinBle::set_day_mode_option(uint8_t day, const std::string &value) {
 
   this->day_enabled_[day] = enabled;
   this->day_mode_[day] = mode;
-  this->send_single_day_schedule_(day);
-}
-
-void DolphinBle::send_single_day_schedule_(uint8_t day) {
-  if (day >= 7)
-    return;
-
-  // FFF9/47 is the controller's durable per-day update. The bulk FFF9/45
-  // command returns a successful echo on the reference power supply but its
-  // day changes are not retained in SM storage.
-  uint8_t payload[] = {
-      static_cast<uint8_t>(this->schedule_repeat_ ? 0x00 : 0x01),
-      this->schedule_trigger_by_,
-      static_cast<uint8_t>(day + 1),  // Sunday=1 ... Saturday=7
-      static_cast<uint8_t>(this->day_enabled_[day] ? 0x01 : 0x00),
-      this->day_enabled_[day] ? this->day_hour_[day] : static_cast<uint8_t>(0xff),
-      this->day_enabled_[day] ? this->day_minute_[day] : static_cast<uint8_t>(0xff),
-      this->day_mode_[day],
-  };
-  ESP_LOGI(TAG, "Sending single-day schedule: day=%u enabled=%d time=%02u:%02u mode=%u repeat=%d",
-           day + 1, this->day_enabled_[day], this->day_hour_[day], this->day_minute_[day],
-           this->day_mode_[day], this->schedule_repeat_);
-  // This unit applies FFF9/47 without returning its documented response.
-  // Treat it as write-only, then independently verify durable SM storage.
-  this->send_command_frame_(0x47, 0xFFF9, payload, sizeof(payload), "set_single_day_timer", false);
-  const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
-  this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
+  this->send_weekly_schedule_();
 }
 
 void DolphinBle::send_weekly_schedule_() {
@@ -1967,6 +1936,8 @@ void DolphinBle::send_weekly_schedule_() {
   ESP_LOGI(TAG, "Sending weekly schedule: Repeat=%d, Trigger=0x%02X",
            this->schedule_repeat_, this->schedule_trigger_by_);
   this->send_command_frame_(0x45, 0xFFF9, payload.data(), payload.size(), "set_weekly_timer");
+  const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
+  this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
 }
 
 void DolphinBle::parse_weekly_timer_response_(const std::vector<uint8_t> &frame) {

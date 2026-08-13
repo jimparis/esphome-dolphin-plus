@@ -57,8 +57,8 @@ IOT requests are serialized through a single-command queue. The initialization o
 
 Normal IOT requests use a two-second timeout and two send/parse attempts. When the request queue is empty, unsolicited status, temperature, and Wi-Fi-list frames are dispatched by destination/opcode. Implementations may continue dispatching a valid non-matching frame while a request is in flight, but it must not complete the in-flight request.
 
-Commands are separated by at least three seconds. The write-only `FFF9/47`
-schedule update receives a ten-second quiet settling window before its
+Commands are separated by at least three seconds. The `FFF9/45` schedule
+update receives a ten-second quiet settling window before its
 independent SM readback because the PWS commits that change asynchronously.
 
 The two sides of the dual-role BLE session can fail independently. The ESPHome
@@ -292,12 +292,11 @@ Configures the schedule for a single day of the week.
   - Byte 6: Cleaning Mode (`CleanMode` value)
 - **Envelope Command**: `03:ab03fff9470007[repeat][trigger][day][enabled][hour][minute][mode][checksum]`
 
-Use this command for interactive per-day edits. On the reference power supply,
-the bulk `FFF9/45` command returns a success response containing the requested
-day values, but a subsequent `get_sm_data` read shows that those day changes
-were not persisted. The unit applies `FFF9/47` without returning its documented
-response, so treat it as write-only and follow it with an independent SM
-readback for confirmation.
+The current vendor app uses this command only for smart/regular advanced-weekly
+feature profiles. The reference power supply does not support it: every
+`FFF9/47` attempt produces a malformed low-level BLE packet and no schedule
+change. Its schedule controls therefore use the supported bulk `FFF9/45`
+command, followed by a delayed independent SM readback.
 
 ### Set timezone and real-time clock
 

@@ -14,7 +14,7 @@ Current status of the ESPHome Maytronics Dolphin BLE integration.
 - BLE advertisement relay is enabled with passive scanning and without Home Assistant active GATT proxy connections.
 - The custom LED light supports on/off, brightness from 0-100%, and the `Blinking`, `Constant`, and `Disco` effects.
 - Status, SM, and MU requests are coordinated by the C++ component. Temperature polling remains disabled pending a valid, non-disruptive response from this unit.
-- Per-day schedule edits use the dedicated write-only `FFF9/47` command, wait ten seconds for its asynchronous flash update, and then perform an independent SM readback. The reference power supply does not return the documented `FFF9/47` response. It acknowledges bulk `FFF9/45` day edits but does not retain them.
+- Schedule edits use the supported bulk `FFF9/45` command, wait ten seconds for its asynchronous flash update, and then perform an independent SM readback. The current vendor app reserves `FFF9/47` for smart/regular advanced-weekly feature profiles; the reference power supply produces a malformed low-level BLE packet and no state change when it receives that command.
 - BLE session health checks recover connection attempts or dual-role session setup after 30 seconds, and recover an established session after 60 seconds without a valid protocol frame. Reconnect attempts use a five-second backoff.
 
 ## Protocol Layouts
