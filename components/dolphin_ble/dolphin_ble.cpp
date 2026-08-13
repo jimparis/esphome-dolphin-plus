@@ -705,8 +705,6 @@ void DolphinBle::parse_robot_text_frame_(const std::vector<uint8_t> &frame) {
   }
   if (dest == 0xFFF9 && opcode == 0x47) {
     ESP_LOGI(TAG, "Single day schedule updated and confirmed by PWS.");
-    const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
-    this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
     return;
   }
 
@@ -1906,9 +1904,6 @@ void DolphinBle::set_day_mode_option(uint8_t day, const std::string &value) {
     mode = mode_from_string_(value);
   }
 
-  if (this->day_enabled_[day] == enabled && this->day_mode_[day] == mode)
-    return;
-
   this->day_enabled_[day] = enabled;
   this->day_mode_[day] = mode;
   this->send_single_day_schedule_(day);
@@ -1933,7 +1928,11 @@ void DolphinBle::send_single_day_schedule_(uint8_t day) {
   ESP_LOGI(TAG, "Sending single-day schedule: day=%u enabled=%d time=%02u:%02u mode=%u repeat=%d",
            day + 1, this->day_enabled_[day], this->day_hour_[day], this->day_minute_[day],
            this->day_mode_[day], this->schedule_repeat_);
-  this->send_command_frame_(0x47, 0xFFF9, payload, sizeof(payload), "set_single_day_timer");
+  // This unit applies FFF9/47 without returning its documented response.
+  // Treat it as write-only, then independently verify durable SM storage.
+  this->send_command_frame_(0x47, 0xFFF9, payload, sizeof(payload), "set_single_day_timer", false);
+  const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
+  this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
 }
 
 void DolphinBle::send_weekly_schedule_() {

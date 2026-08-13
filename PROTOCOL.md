@@ -291,8 +291,9 @@ Configures the schedule for a single day of the week.
 Use this command for interactive per-day edits. On the reference power supply,
 the bulk `FFF9/45` command returns a success response containing the requested
 day values, but a subsequent `get_sm_data` read shows that those day changes
-were not persisted. `FFF9/47` persists the selected day and should be followed
-by an SM readback for confirmation.
+were not persisted. The unit applies `FFF9/47` without returning its documented
+response, so treat it as write-only and follow it with an independent SM
+readback for confirmation.
 
 ### Set timezone and real-time clock
 
