@@ -256,6 +256,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   };
   std::deque<PendingCommand> command_queue_;
   uint32_t last_command_sent_at_{0};
+  uint32_t last_command_gap_ms_{3000};
   bool initialization_queued_{false};
   uint32_t last_status_poll_{0};
   uint32_t last_mu_poll_{0};

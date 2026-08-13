@@ -24,6 +24,8 @@ constexpr uint32_t SESSION_SETUP_TIMEOUT_MS = 30000;
 constexpr uint32_t SESSION_RESPONSE_TIMEOUT_MS = 60000;
 constexpr uint32_t DISCONNECT_TIMEOUT_MS = 10000;
 constexpr uint32_t RECONNECT_BACKOFF_MS = 5000;
+constexpr uint32_t MIN_COMMAND_GAP_MS = 3000;
+constexpr uint32_t SCHEDULE_WRITE_SETTLE_MS = 10000;
 }  // namespace
 
 DolphinBle *DolphinBle::instance_ = nullptr;
@@ -515,7 +517,7 @@ void DolphinBle::handle_command_queue_() {
   // pass.
   // The official app serializes its requests, so apply the same pacing to all
   // commands, including write-only FFF7 controls.
-  if (this->last_command_sent_at_ != 0 && now - this->last_command_sent_at_ < 2000)
+  if (this->last_command_sent_at_ != 0 && now - this->last_command_sent_at_ < this->last_command_gap_ms_)
     return;
   if (pending.sent_at != 0 && now - pending.sent_at < 2000)
     return;
@@ -529,6 +531,11 @@ void DolphinBle::handle_command_queue_() {
   pending.attempts++;
   pending.sent_at = now == 0 ? 1 : now;
   this->last_command_sent_at_ = pending.sent_at;
+  // Schedule writes update PWS flash asynchronously and are especially prone
+  // to being lost if another request follows immediately. Give FFF9/47 a
+  // quiet settling window before its independent SM verification read.
+  this->last_command_gap_ms_ =
+      (pending.destination == 0xFFF9 && pending.opcode == 0x47) ? SCHEDULE_WRITE_SETTLE_MS : MIN_COMMAND_GAP_MS;
   this->tx_text_buffer_ = pending.text;
   if (this->protocol_debug_logging_) {
     ESP_LOGI(TAG, "Sending command %s opcode=0x%02x dest=0x%04x attempt=%u text=\"%s\"",
@@ -830,6 +837,7 @@ void DolphinBle::reset_client_session_() {
   this->next_connect_allowed_at_ = millis() + RECONNECT_BACKOFF_MS;
   this->command_queue_.clear();
   this->last_command_sent_at_ = 0;
+  this->last_command_gap_ms_ = MIN_COMMAND_GAP_MS;
   this->last_status_poll_ = 0;
   this->last_mu_poll_ = 0;
   this->last_temp_poll_ = 0;

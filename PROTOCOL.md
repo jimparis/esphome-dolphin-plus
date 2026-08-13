@@ -57,6 +57,10 @@ IOT requests are serialized through a single-command queue. The initialization o
 
 Normal IOT requests use a two-second timeout and two send/parse attempts. When the request queue is empty, unsolicited status, temperature, and Wi-Fi-list frames are dispatched by destination/opcode. Implementations may continue dispatching a valid non-matching frame while a request is in flight, but it must not complete the in-flight request.
 
+Commands are separated by at least three seconds. The write-only `FFF9/47`
+schedule update receives a ten-second quiet settling window before its
+independent SM readback because the PWS commits that change asynchronously.
+
 The two sides of the dual-role BLE session can fail independently. The ESPHome
 implementation closes and rebuilds the complete session if the reverse GATT
 server connection drops, setup does not complete within 30 seconds, or an
