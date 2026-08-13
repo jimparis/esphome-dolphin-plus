@@ -219,6 +219,11 @@ button:
     dolphin_ble_id: dolphin_bridge
     kind: reset_filter
     name: Reset Filter Indicator
+  - platform: dolphin_ble
+    dolphin_ble_id: dolphin_bridge
+    kind: disable_on_device_schedule
+    name: Disable On-Device Schedule
+    entity_category: config
 
 select:
   - platform: dolphin_ble

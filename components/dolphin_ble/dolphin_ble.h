@@ -64,6 +64,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   void press_quit_manual_drive();
   void press_refresh_status();
   void press_reset_filter();
+  void press_disable_on_device_schedule();
   void set_cleaning_mode_option(const std::string &option);
   void set_manual_drive_direction_option(const std::string &option);
 
@@ -304,6 +305,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
 
   bool schedule_repeat_{true};
   uint8_t schedule_trigger_by_{0x01};
+  uint8_t quick_features_{0};
   bool day_enabled_[7]{false, false, false, false, false, false, false};
   uint8_t day_hour_[7]{9, 9, 9, 9, 9, 9, 9};
   uint8_t day_minute_[7]{0, 0, 0, 0, 0, 0, 0};

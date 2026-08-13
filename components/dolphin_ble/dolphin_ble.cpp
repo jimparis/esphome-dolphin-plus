@@ -1615,6 +1615,7 @@ void DolphinBle::publish_sm_data_from_frame_(const std::vector<uint8_t> &frame) 
     this->publish_numeric_(NUMERIC_SM_TIMEZONE, timezone);
 
     uint8_t qf = payload[65 + D];
+    this->quick_features_ = qf;
     std::string qf_str;
     if (qf & 0x01) qf_str += "WeeklyTimer1D ";
     if (qf & 0x02) qf_str += "WeeklyTimer2D ";
@@ -1723,6 +1724,9 @@ void DolphinBleButton::press_action() {
     case 6:
       this->parent_->press_reset_filter();
       break;
+    case 7:
+      this->parent_->press_disable_on_device_schedule();
+      break;
     default:
       break;
   }
@@ -1740,6 +1744,17 @@ void DolphinBle::press_stop_cleaning() {
 
 void DolphinBle::press_reset_filter() {
   this->send_command_frame_(0x0a, 0xFFF7, {}, "reset_filter_indicator", false);
+  this->request_status_refresh_();
+}
+
+void DolphinBle::press_disable_on_device_schedule() {
+  // Bits 0-2 configure the power supply's every-day/every-two-days/
+  // every-three-days on-device weekly timer modes. Preserve all unrelated
+  // quick-button features while removing every autonomous weekly trigger.
+  this->quick_features_ &= static_cast<uint8_t>(~0x07);
+  this->send_command_frame_(0x0b, 0xFFF9, {this->quick_features_}, "disable_on_device_schedule", false);
+  const uint8_t sm_payload[] = {0x02, 0x00, 0xff};
+  this->queue_command_frame_(0x02, 0xFFFD, sm_payload, sizeof(sm_payload), "get_sm_data", true);
   this->request_status_refresh_();
 }
 
