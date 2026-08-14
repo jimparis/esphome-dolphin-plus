@@ -1038,6 +1038,22 @@ problem or the robot not replying. The next hardware inspection should verify
 continuity from each ESP32 pad to the precise IC/MCU-side probe point and scope
 those points directly during Start before changing the capture firmware.
 
+### Adjacent breakout-pin A/B test
+
+The installed ESP32 carrier is a `LIVE MINI KIT ESP32` board with two distinct
+header columns on each side. In the product pinout, GPIO32/GPIO33 are the
+board-edge holes and GPIO21/GPIO19 are the immediately adjacent inner holes.
+To test a possible systematic header-column mistake without disturbing the
+hardware, a temporary firmware build moved the two passive monitors from
+GPIO32/GPIO33 to GPIO21/GPIO19 and repeated Start/Stop.
+
+GPIO21 and GPIO19 both idled LOW and captured zero edges. The PWS repeated the
+same brief Active/Idle transition followed by Not Connected. The deployed
+firmware was then restored to GPIO32/GPIO33, which both idle HIGH. This does not
+prove continuity from GPIO32/GPIO33 to the intended PWS nodes, but it makes the
+specific adjacent-column mix-up less likely and is consistent with GPIO21/19
+being unused inputs.
+
 Start by obtaining raw captures for:
 
 1. power-up with robot attached
