@@ -1,5 +1,6 @@
 defaults:
   dolphin_mac: ""
+  wired_bus_capture_at_boot: "false"
 
 esp32:
   board: esp32dev
@@ -35,6 +36,10 @@ bluetooth_proxy:
 dolphin_ble:
   id: dolphin_bridge
   mac_address: ${dolphin_mac}
+  wired_bus_tx_pin: GPIO32
+  wired_bus_rx_pin: GPIO33
+  wired_bus_capture_at_boot: ${wired_bus_capture_at_boot}
+  wired_bus_idle_gap: 5ms
   time_ids:
     - homeassistant_time
     - sntp_time
@@ -272,6 +277,12 @@ switch:
     dolphin_ble_id: dolphin_bridge
     kind: protocol_debug_logging
     name: Protocol Debug Logging
+    entity_category: diagnostic
+    disabled_by_default: true
+  - platform: dolphin_ble
+    dolphin_ble_id: dolphin_bridge
+    kind: wired_bus_debug_logging
+    name: Wired Bus Debug Logging
     entity_category: diagnostic
     disabled_by_default: true
 

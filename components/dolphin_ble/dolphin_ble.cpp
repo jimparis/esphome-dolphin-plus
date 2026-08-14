@@ -33,6 +33,29 @@ DolphinBle *DolphinBle::instance_ = nullptr;
 void DolphinBle::setup() {
   instance_ = this;
 
+  if (this->wired_bus_tx_pin_ != nullptr && this->wired_bus_rx_pin_ != nullptr) {
+    this->wired_bus_tx_pin_->setup();
+    this->wired_bus_rx_pin_->setup();
+    this->wired_bus_tx_isr_pin_ = this->wired_bus_tx_pin_->to_isr();
+    this->wired_bus_rx_isr_pin_ = this->wired_bus_rx_pin_->to_isr();
+    this->wired_bus_tx_level_ = this->wired_bus_tx_pin_->digital_read();
+    this->wired_bus_rx_level_ = this->wired_bus_rx_pin_->digital_read();
+    this->wired_bus_burst_.reserve(WIRED_BUS_MAX_BURST_EVENTS);
+    this->wired_bus_tx_pin_->attach_interrupt(DolphinBle::wired_bus_tx_intr_, this,
+                                               gpio::INTERRUPT_ANY_EDGE);
+    this->wired_bus_rx_pin_->attach_interrupt(DolphinBle::wired_bus_rx_intr_, this,
+                                               gpio::INTERRUPT_ANY_EDGE);
+    this->wired_bus_debug_logging_ = this->wired_bus_capture_at_boot_;
+    if (this->wired_bus_debug_switch_ != nullptr)
+      this->wired_bus_debug_switch_->publish_state(this->wired_bus_debug_logging_);
+    ESP_LOGI(TAG,
+             "Wired bus passive monitor ready: TX=GPIO%u RX=GPIO%u (input-only), idle gap=%" PRIu32
+             " us, capture at boot=%s, initial TX=%u RX=%u",
+             this->wired_bus_tx_pin_->get_pin(), this->wired_bus_rx_pin_->get_pin(),
+             this->wired_bus_idle_gap_us_, YESNO(this->wired_bus_capture_at_boot_),
+             this->wired_bus_tx_level_, this->wired_bus_rx_level_);
+  }
+
   if (this->has_static_mac_()) {
     ESP_LOGI(TAG, "Setting up Dolphin BLE bridge for %s", this->mac_address_.c_str());
     if (!this->parse_mac_()) {
@@ -80,6 +103,7 @@ void DolphinBle::set_manual_drive_direction_select(select::Select *select) {
 }
 
 void DolphinBle::loop() {
+  this->drain_wired_bus_events_();
   this->maybe_start_gatt_();
   this->handle_connection_health_();
   this->maybe_connect_();
@@ -98,9 +122,126 @@ void DolphinBle::loop() {
 
   this->handle_polling_();
   this->handle_command_queue_();
+  this->drain_wired_bus_events_();
 }
 
-float DolphinBle::get_setup_priority() const { return setup_priority::DATA; }
+void IRAM_ATTR DolphinBle::wired_bus_tx_intr_(DolphinBle *arg) {
+  arg->capture_wired_bus_edge_(0, arg->wired_bus_tx_isr_pin_.digital_read());
+}
+
+void IRAM_ATTR DolphinBle::wired_bus_rx_intr_(DolphinBle *arg) {
+  arg->capture_wired_bus_edge_(1, arg->wired_bus_rx_isr_pin_.digital_read());
+}
+
+void IRAM_ATTR DolphinBle::capture_wired_bus_edge_(uint8_t channel, bool level) {
+  if (!this->wired_bus_debug_logging_)
+    return;
+
+  const uint16_t head = this->wired_bus_ring_head_;
+  const uint16_t next = (head + 1) & (WIRED_BUS_RING_SIZE - 1);
+  if (next == this->wired_bus_ring_tail_) {
+    this->wired_bus_ring_dropped_++;
+    return;
+  }
+  this->wired_bus_ring_[head] = WiredBusEvent{micros(), channel, level};
+  this->wired_bus_ring_head_ = next;
+}
+
+void DolphinBle::reset_wired_bus_capture_() {
+  {
+    InterruptLock lock;
+    this->wired_bus_ring_tail_ = this->wired_bus_ring_head_;
+    this->wired_bus_ring_dropped_ = 0;
+  }
+  this->wired_bus_burst_.clear();
+  this->wired_bus_burst_dropped_ = 0;
+  if (this->wired_bus_tx_pin_ != nullptr)
+    this->wired_bus_tx_level_ = this->wired_bus_tx_pin_->digital_read();
+  if (this->wired_bus_rx_pin_ != nullptr)
+    this->wired_bus_rx_level_ = this->wired_bus_rx_pin_->digital_read();
+}
+
+void DolphinBle::drain_wired_bus_events_() {
+  if (!this->wired_bus_debug_logging_ || this->wired_bus_tx_pin_ == nullptr ||
+      this->wired_bus_rx_pin_ == nullptr)
+    return;
+
+  std::array<WiredBusEvent, 256> events;
+  size_t count = 0;
+  uint32_t ring_dropped = 0;
+  {
+    InterruptLock lock;
+    while (count < events.size() && this->wired_bus_ring_tail_ != this->wired_bus_ring_head_) {
+      events[count++] = this->wired_bus_ring_[this->wired_bus_ring_tail_];
+      this->wired_bus_ring_tail_ = (this->wired_bus_ring_tail_ + 1) & (WIRED_BUS_RING_SIZE - 1);
+    }
+    ring_dropped = this->wired_bus_ring_dropped_;
+    this->wired_bus_ring_dropped_ = 0;
+  }
+  this->wired_bus_burst_dropped_ += ring_dropped;
+
+  for (size_t i = 0; i < count; i++) {
+    const auto &event = events[i];
+    if (!this->wired_bus_burst_.empty() &&
+        event.timestamp_us - this->wired_bus_last_event_us_ >= this->wired_bus_idle_gap_us_) {
+      this->emit_wired_bus_burst_();
+    }
+    if (this->wired_bus_burst_.empty()) {
+      this->wired_bus_burst_initial_tx_level_ = this->wired_bus_tx_level_;
+      this->wired_bus_burst_initial_rx_level_ = this->wired_bus_rx_level_;
+    }
+    if (this->wired_bus_burst_.size() < WIRED_BUS_MAX_BURST_EVENTS) {
+      this->wired_bus_burst_.push_back(event);
+    } else {
+      this->wired_bus_burst_dropped_++;
+    }
+    if (event.channel == 0)
+      this->wired_bus_tx_level_ = event.level;
+    else
+      this->wired_bus_rx_level_ = event.level;
+    this->wired_bus_last_event_us_ = event.timestamp_us;
+  }
+
+  if (!this->wired_bus_burst_.empty() &&
+      micros() - this->wired_bus_last_event_us_ >= this->wired_bus_idle_gap_us_) {
+    this->emit_wired_bus_burst_();
+  }
+}
+
+void DolphinBle::emit_wired_bus_burst_() {
+  if (this->wired_bus_burst_.empty())
+    return;
+
+  const uint32_t start = this->wired_bus_burst_.front().timestamp_us;
+  const uint32_t duration = this->wired_bus_last_event_us_ - start;
+  ESP_LOGI(TAG,
+           "WIRED burst start=%" PRIu32 "us duration=%" PRIu32 "us edges=%u dropped=%" PRIu32
+           " initial=TX%u,RX%u",
+           start, duration, static_cast<unsigned>(this->wired_bus_burst_.size()),
+           this->wired_bus_burst_dropped_, this->wired_bus_burst_initial_tx_level_,
+           this->wired_bus_burst_initial_rx_level_);
+
+  constexpr size_t EVENTS_PER_LINE = 24;
+  for (size_t begin = 0; begin < this->wired_bus_burst_.size(); begin += EVENTS_PER_LINE) {
+    char line[640];
+    int used = std::snprintf(line, sizeof(line), "WIRED events start=%" PRIu32 "us", start);
+    const size_t end = std::min(begin + EVENTS_PER_LINE, this->wired_bus_burst_.size());
+    for (size_t i = begin; i < end && used > 0 && static_cast<size_t>(used) < sizeof(line); i++) {
+      const auto &event = this->wired_bus_burst_[i];
+      used += std::snprintf(line + used, sizeof(line) - used, " @%" PRIu32 ":%s=%u",
+                            event.timestamp_us - start, event.channel == 0 ? "TX" : "RX", event.level);
+    }
+    ESP_LOGI(TAG, "%s", line);
+  }
+  ESP_LOGI(TAG, "WIRED burst end=%" PRIu32 "us final=TX%u,RX%u", this->wired_bus_last_event_us_,
+           this->wired_bus_tx_level_, this->wired_bus_rx_level_);
+  this->wired_bus_burst_.clear();
+  this->wired_bus_burst_dropped_ = 0;
+}
+
+// Arm the passive monitor as early as ESPHome permits so startup bus traffic is
+// not lost while the networking and BLE stacks finish initializing.
+float DolphinBle::get_setup_priority() const { return setup_priority::HARDWARE; }
 
 #ifdef USE_ESP32_BLE_DEVICE
 bool DolphinBle::parse_device(const esp32_ble_tracker::ESPBTDevice &device) {
@@ -1895,6 +2036,25 @@ void DolphinBle::set_protocol_debug_logging_state(bool state) {
   ESP_LOGI(TAG, "Verbose protocol logging %s", state ? "enabled" : "disabled");
 }
 
+void DolphinBle::set_wired_bus_debug_logging_state(bool state) {
+  if (state == this->wired_bus_debug_logging_)
+    return;
+  if (state) {
+    this->reset_wired_bus_capture_();
+    this->wired_bus_debug_logging_ = true;
+    ESP_LOGI(TAG, "WIRED capture enabled at t=%" PRIu32 "us initial=TX%u,RX%u", micros(),
+             this->wired_bus_tx_level_, this->wired_bus_rx_level_);
+  } else {
+    this->drain_wired_bus_events_();
+    this->emit_wired_bus_burst_();
+    this->wired_bus_debug_logging_ = false;
+    this->reset_wired_bus_capture_();
+    ESP_LOGI(TAG, "WIRED capture disabled at t=%" PRIu32 "us", micros());
+  }
+  if (this->wired_bus_debug_switch_ != nullptr)
+    this->wired_bus_debug_switch_->publish_state(state);
+}
+
 void DolphinBle::set_day_time_option(uint8_t day, const std::string &value) {
   if (day >= 7)
     return;
@@ -2014,6 +2174,8 @@ void DolphinBleSwitch::write_state(bool state) {
       this->parent_->set_weekly_repeat_state(state);
     } else if (this->kind_ == 1) {
       this->parent_->set_protocol_debug_logging_state(state);
+    } else if (this->kind_ == 2) {
+      this->parent_->set_wired_bus_debug_logging_state(state);
     }
   }
   this->publish_state(state);

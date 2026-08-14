@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "esphome/core/component.h"
+#include "esphome/core/hal.h"
 
 #include "esphome/components/button/button.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -49,6 +50,10 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   void set_time_id(time::RealTimeClock *time_id) { this->time_id_ = time_id; }
   void add_time_id(time::RealTimeClock *time_id) { this->time_ids_.push_back(time_id); }
   void set_temperature_supported(bool supported) { this->temperature_supported_ = supported; }
+  void set_wired_bus_tx_pin(InternalGPIOPin *pin) { this->wired_bus_tx_pin_ = pin; }
+  void set_wired_bus_rx_pin(InternalGPIOPin *pin) { this->wired_bus_rx_pin_ = pin; }
+  void set_wired_bus_capture_at_boot(bool enabled) { this->wired_bus_capture_at_boot_ = enabled; }
+  void set_wired_bus_idle_gap_us(uint32_t idle_gap_us) { this->wired_bus_idle_gap_us_ = idle_gap_us; }
 
   void set_numeric_sensor(uint8_t kind, sensor::Sensor *sensor);
   void set_text_sensor(uint8_t kind, text_sensor::TextSensor *sensor);
@@ -70,11 +75,13 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
 
   void set_weekly_repeat_switch(switch_::Switch *sw) { this->weekly_repeat_switch_ = sw; }
   void set_protocol_debug_switch(switch_::Switch *sw) { this->protocol_debug_switch_ = sw; }
+  void set_wired_bus_debug_switch(switch_::Switch *sw) { this->wired_bus_debug_switch_ = sw; }
   void set_day_time_text(uint8_t day, text::Text *txt) { this->day_time_texts_[day] = txt; }
   void set_day_mode_select(uint8_t day, select::Select *sel) { this->day_mode_selects_[day] = sel; }
 
   void set_weekly_repeat_state(bool state);
   void set_protocol_debug_logging_state(bool state);
+  void set_wired_bus_debug_logging_state(bool state);
   void set_day_time_option(uint8_t day, const std::string &value);
   void set_day_mode_option(uint8_t day, const std::string &value);
   void send_weekly_schedule_();
@@ -161,6 +168,12 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   void handle_robot_notification_(const uint8_t *data, size_t len);
   void process_robot_notification_(const uint8_t *data, size_t len);
   void maybe_log_complete_text_frame_();
+  static void wired_bus_tx_intr_(DolphinBle *arg);
+  static void wired_bus_rx_intr_(DolphinBle *arg);
+  void capture_wired_bus_edge_(uint8_t channel, bool level);
+  void drain_wired_bus_events_();
+  void emit_wired_bus_burst_();
+  void reset_wired_bus_capture_();
   void parse_robot_text_frame_(const std::vector<uint8_t> &frame);
   void log_uuid_(const char *prefix, const esp_bt_uuid_t &uuid);
 
@@ -300,6 +313,35 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   switch_::Switch *weekly_repeat_switch_{nullptr};
   switch_::Switch *protocol_debug_switch_{nullptr};
   bool protocol_debug_logging_{false};
+  switch_::Switch *wired_bus_debug_switch_{nullptr};
+
+  struct WiredBusEvent {
+    uint32_t timestamp_us;
+    uint8_t channel;
+    bool level;
+  };
+  static constexpr size_t WIRED_BUS_RING_SIZE = 2048;
+  static constexpr size_t WIRED_BUS_MAX_BURST_EVENTS = 2048;
+  static_assert((WIRED_BUS_RING_SIZE & (WIRED_BUS_RING_SIZE - 1)) == 0,
+                "Wired bus ring size must be a power of two");
+  InternalGPIOPin *wired_bus_tx_pin_{nullptr};
+  InternalGPIOPin *wired_bus_rx_pin_{nullptr};
+  ISRInternalGPIOPin wired_bus_tx_isr_pin_{};
+  ISRInternalGPIOPin wired_bus_rx_isr_pin_{};
+  std::array<WiredBusEvent, WIRED_BUS_RING_SIZE> wired_bus_ring_{};
+  volatile uint16_t wired_bus_ring_head_{0};
+  volatile uint16_t wired_bus_ring_tail_{0};
+  volatile uint32_t wired_bus_ring_dropped_{0};
+  volatile bool wired_bus_debug_logging_{false};
+  bool wired_bus_capture_at_boot_{false};
+  uint32_t wired_bus_idle_gap_us_{5000};
+  uint32_t wired_bus_last_event_us_{0};
+  uint32_t wired_bus_burst_dropped_{0};
+  bool wired_bus_tx_level_{false};
+  bool wired_bus_rx_level_{false};
+  bool wired_bus_burst_initial_tx_level_{false};
+  bool wired_bus_burst_initial_rx_level_{false};
+  std::vector<WiredBusEvent> wired_bus_burst_{};
   std::array<text::Text *, 7> day_time_texts_{};
   std::array<select::Select *, 7> day_mode_selects_{};
 

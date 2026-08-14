@@ -2,6 +2,7 @@ substitutions:
   device_name: dolphin-ble
   friendly_name: Dolphin BLE
   dolphin_mac: ""
+  wired_bus_capture_at_boot: "false"
 
 esphome:
   name: ${device_name}

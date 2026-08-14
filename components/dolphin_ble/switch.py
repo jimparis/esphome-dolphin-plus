@@ -11,6 +11,7 @@ CONF_KIND = "kind"
 KINDS = {
     "weekly_repeat": 0,
     "protocol_debug_logging": 1,
+    "wired_bus_debug_logging": 2,
 }
 
 dolphin_ble_ns = cg.esphome_ns.namespace("dolphin_ble")
@@ -30,5 +31,7 @@ async def to_code(config):
     var = await switch.new_switch(config, parent, kind)
     if kind == 0:
         cg.add(parent.set_weekly_repeat_switch(var))
-    else:
+    elif kind == 1:
         cg.add(parent.set_protocol_debug_switch(var))
+    else:
+        cg.add(parent.set_wired_bus_debug_switch(var))
