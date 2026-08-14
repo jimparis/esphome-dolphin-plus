@@ -989,6 +989,29 @@ events are retained in a bounded RAM buffer rather than logged before the
 network is ready; after attaching a log subscriber, turning the switch off
 dumps the retained capture and reports any dropped edges.
 
+## First live passive capture (2026-08-14)
+
+The first deployed capture established the following while the robot cable was
+plugged into the powered PWS:
+
+- `TX_MON` (GPIO32) and `RX_MON` (GPIO33) both read HIGH at idle.
+- Neither input produced an edge during a 35-second idle capture.
+- BLE `system_status`, `get_sm_data`, and `get_mu_data` requests all received
+  checksum-valid responses, but produced no captured wire edges.
+- Changing LED intensity from 100 to 99 and restoring it to 100 also produced
+  no captured wire edges. A subsequent MU-data response changed its packed LED
+  telemetry byte from `0xA0` to `0x98`, but this does not establish that the
+  response was freshly read from the robot rather than cached or synthesized by
+  the PWS.
+- During these tests the BLE status consistently reported `Robot State: Not
+  Connected`, `PWS State: Off`, and `Active Fault: OK`.
+
+These results do not yet distinguish between two leading explanations: the PWS
+does not attempt wired communication while it considers the robot disconnected,
+or the selected/tapped MCU nodes are not the expected live TX and RX signals.
+The successful BLE read responses alone cannot be treated as proof of live MU
+communication.
+
 Start by obtaining raw captures for:
 
 1. power-up with robot attached
