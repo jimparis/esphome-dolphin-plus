@@ -321,7 +321,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
     bool level;
   };
   static constexpr size_t WIRED_BUS_RING_SIZE = 2048;
-  static constexpr size_t WIRED_BUS_MAX_BURST_EVENTS = 2048;
+  static constexpr size_t WIRED_BUS_MAX_BURST_EVENTS = 4096;
   static_assert((WIRED_BUS_RING_SIZE & (WIRED_BUS_RING_SIZE - 1)) == 0,
                 "Wired bus ring size must be a power of two");
   InternalGPIOPin *wired_bus_tx_pin_{nullptr};
@@ -334,6 +334,7 @@ class DolphinBle : public Component, public esp32_ble_tracker::ESPBTDeviceListen
   volatile uint32_t wired_bus_ring_dropped_{0};
   volatile bool wired_bus_debug_logging_{false};
   bool wired_bus_capture_at_boot_{false};
+  bool wired_bus_defer_boot_logging_{false};
   uint32_t wired_bus_idle_gap_us_{5000};
   uint32_t wired_bus_last_event_us_{0};
   uint32_t wired_bus_burst_dropped_{0};

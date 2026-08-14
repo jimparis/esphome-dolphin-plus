@@ -46,6 +46,9 @@ void DolphinBle::setup() {
     this->wired_bus_rx_pin_->attach_interrupt(DolphinBle::wired_bus_rx_intr_, this,
                                                gpio::INTERRUPT_ANY_EDGE);
     this->wired_bus_debug_logging_ = this->wired_bus_capture_at_boot_;
+    // Network/API log subscribers cannot attach until well after setup. Keep
+    // boot edges in RAM and dump them when capture is disabled after reconnect.
+    this->wired_bus_defer_boot_logging_ = this->wired_bus_capture_at_boot_;
     if (this->wired_bus_debug_switch_ != nullptr)
       this->wired_bus_debug_switch_->publish_state(this->wired_bus_debug_logging_);
     ESP_LOGI(TAG,
@@ -209,7 +212,7 @@ void DolphinBle::drain_wired_bus_events_() {
 }
 
 void DolphinBle::emit_wired_bus_burst_() {
-  if (this->wired_bus_burst_.empty())
+  if (this->wired_bus_burst_.empty() || this->wired_bus_defer_boot_logging_)
     return;
 
   const uint32_t start = this->wired_bus_burst_.front().timestamp_us;
@@ -2041,10 +2044,12 @@ void DolphinBle::set_wired_bus_debug_logging_state(bool state) {
     return;
   if (state) {
     this->reset_wired_bus_capture_();
+    this->wired_bus_defer_boot_logging_ = false;
     this->wired_bus_debug_logging_ = true;
     ESP_LOGI(TAG, "WIRED capture enabled at t=%" PRIu32 "us initial=TX%u,RX%u", micros(),
              this->wired_bus_tx_level_, this->wired_bus_rx_level_);
   } else {
+    this->wired_bus_defer_boot_logging_ = false;
     this->drain_wired_bus_events_();
     this->emit_wired_bus_burst_();
     this->wired_bus_debug_logging_ = false;

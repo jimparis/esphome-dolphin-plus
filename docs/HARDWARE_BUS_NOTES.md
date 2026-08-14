@@ -984,7 +984,10 @@ both-edge interrupts into a bounded in-memory ring, and emits combined,
 microsecond-timestamped `WIRED` bursts after a 5 ms idle gap. The independent
 `Wired Bus Debug Logging` switch controls capture without changing BLE protocol
 logging. The `wired_bus_capture_at_boot` substitution can be set to `true` in a
-device overlay when the power-up handshake itself must be captured.
+device overlay when the power-up handshake itself must be captured. Boot-time
+events are retained in a bounded RAM buffer rather than logged before the
+network is ready; after attaching a log subscriber, turning the switch off
+dumps the retained capture and reports any dropped edges.
 
 Start by obtaining raw captures for:
 
