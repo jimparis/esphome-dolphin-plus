@@ -1054,6 +1054,35 @@ prove continuity from GPIO32/GPIO33 to the intended PWS nodes, but it makes the
 specific adjacent-column mix-up less likely and is consistent with GPIO21/19
 being unused inputs.
 
+### Replacement robot cable A/B test
+
+The complete Start/Stop capture was repeated after installing a replacement
+robot cable. The boot-capture buffer contained no edges, and GPIO32/GPIO33
+again remained HIGH with zero captured edges during Start, approximately 20
+seconds of operation, and Stop.
+
+The BLE state sequence was materially unchanged: Start briefly reported robot
+Idle, PWS Active, and cleaning true; the PWS then returned to robot Not
+Connected, PWS Off, and cleaning false, with one brief repeat of the active
+state. Stop left the PWS Off with no active fault.
+
+This strongly de-prioritizes the original cable body and swivel as the cause,
+but does not rule out either mating connector, connector contacts, the robot,
+or the PWS. Combined with the absence of even PWS-to-robot TX activity at the
+monitor, the next measurements should focus on whether the PWS applies robot
+power and attempts signaling during Start:
+
+1. Measure the robot supply voltage at the PWS and robot ends during Start.
+2. Scope the suspected MCU TX node directly during Start.
+3. Scope R56L pin 1, R56L pin 4 (MOSFET gate), and the raw 27 V bus during
+   Start, using the established secondary-ground reference.
+
+If robot power collapses under load, investigate the PWS power stage and a
+robot-side overload. If power remains present but the directly probed MCU TX
+node never toggles, re-check the node identification and any PWS-side presence
+or interlock condition. If the PWS bus waveform is present but no reply reaches
+the PWS, the remaining fault domain is primarily the connectors or robot side.
+
 Start by obtaining raw captures for:
 
 1. power-up with robot attached
