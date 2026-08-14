@@ -1012,6 +1012,32 @@ or the selected/tapped MCU nodes are not the expected live TX and RX signals.
 The successful BLE read responses alone cannot be treated as proof of live MU
 communication.
 
+### Start/Stop capture
+
+With the robot confirmed safely in the water, a later capture covered an
+ESPHome Start command, approximately 20 seconds of operation, and an ESPHome
+Stop command. Both monitor inputs remained HIGH and captured zero edges for the
+entire test.
+
+The BLE status sequence reproduced the operational failure:
+
+1. Before Start: robot `Not Connected`, PWS `Off`.
+2. Immediately after Start: robot `Idle`, PWS `Active`, cleaning true.
+3. Shortly afterward: robot `Not Connected`, PWS `Off`, cleaning false.
+4. The PWS briefly reported active/cleaning again and then returned to robot
+   `Not Connected`.
+5. Stop completed and the final state was PWS `Off`, cleaning false, with no
+   active fault.
+
+Because Start should cause the PWS to attempt robot communication even when
+ordinary BLE reads can be answered from cache, the complete absence of TX_MON
+activity materially increases the likelihood that GPIO32 is not electrically
+connected to the intended live MCU TX node, or that the assumed node function
+is wrong. RX_MON remaining inactive is consistent with either the same tap
+problem or the robot not replying. The next hardware inspection should verify
+continuity from each ESP32 pad to the precise IC/MCU-side probe point and scope
+those points directly during Start before changing the capture firmware.
+
 Start by obtaining raw captures for:
 
 1. power-up with robot attached
