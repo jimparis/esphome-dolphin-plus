@@ -70,6 +70,9 @@ Bluetooth diagnostics.
   `70:B3:D5:90:E0:00/36`, and `AC:74:C4/24`.
 - `Protocol Debug Logging` is exposed as a switch. Leave it off for normal use;
   enable it only when collecting packet-level diagnostics.
+- ESP-IDF 5.5.3 and 5.5.4 drop some incoming BLE packets from the power supply.
+  ESPHome 2026.6.5, which this repo pins, builds against 5.5.4. ESPHome
+  2026.11.1 builds against 5.5.6, which has the fix. See `STATUS.md`.
 - Passive BLE advertisement relay is enabled. Home Assistant active GATT proxy
   connections through this ESP32 are disabled so they do not compete with the
   Dolphin BLE session.
