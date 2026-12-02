@@ -28,9 +28,11 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
         cv.Optional(CONF_TIME_IDS): cv.ensure_list(cv.use_id(time_.RealTimeClock)),
         cv.Optional(CONF_TEMPERATURE_SUPPORTED, default=False): cv.boolean,
-        cv.Optional(CONF_WIRED_BUS_TX_PIN, default=32):
+        # The wired-bus monitor is optional. Leave both pins out on boards
+        # without a tap on the cable (or without GPIO32/33, such as ESP32-C6).
+        cv.Inclusive(CONF_WIRED_BUS_TX_PIN, "wired_bus"):
             pins.internal_gpio_input_pin_schema,
-        cv.Optional(CONF_WIRED_BUS_RX_PIN, default=33):
+        cv.Inclusive(CONF_WIRED_BUS_RX_PIN, "wired_bus"):
             pins.internal_gpio_input_pin_schema,
         cv.Optional(CONF_WIRED_BUS_CAPTURE_AT_BOOT, default=False): cv.boolean,
         cv.Optional(CONF_WIRED_BUS_IDLE_GAP, default="5ms"):
@@ -44,10 +46,11 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_mac_address(str(config[CONF_MAC_ADDRESS])))
     cg.add(var.set_temperature_supported(config[CONF_TEMPERATURE_SUPPORTED]))
-    tx_pin = await cg.gpio_pin_expression(config[CONF_WIRED_BUS_TX_PIN])
-    rx_pin = await cg.gpio_pin_expression(config[CONF_WIRED_BUS_RX_PIN])
-    cg.add(var.set_wired_bus_tx_pin(tx_pin))
-    cg.add(var.set_wired_bus_rx_pin(rx_pin))
+    if CONF_WIRED_BUS_TX_PIN in config:
+        tx_pin = await cg.gpio_pin_expression(config[CONF_WIRED_BUS_TX_PIN])
+        rx_pin = await cg.gpio_pin_expression(config[CONF_WIRED_BUS_RX_PIN])
+        cg.add(var.set_wired_bus_tx_pin(tx_pin))
+        cg.add(var.set_wired_bus_rx_pin(rx_pin))
     cg.add(var.set_wired_bus_capture_at_boot(config[CONF_WIRED_BUS_CAPTURE_AT_BOOT]))
     cg.add(var.set_wired_bus_idle_gap_us(config[CONF_WIRED_BUS_IDLE_GAP].total_microseconds))
     await esp32_ble_tracker.register_ble_device(var, config)

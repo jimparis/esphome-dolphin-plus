@@ -73,6 +73,8 @@ Bluetooth diagnostics.
 - ESP-IDF 5.5.3 and 5.5.4 drop some incoming BLE packets from the power supply.
   ESPHome 2026.6.5, which this repo pins, builds against 5.5.4. ESPHome
   2026.11.1 builds against 5.5.6, which has the fix. See `STATUS.md`.
+- The wired-bus monitor pins are optional. Boards without a tap on the robot
+  cable can leave `wired_bus_tx_pin` and `wired_bus_rx_pin` out.
 - Passive BLE advertisement relay is enabled. Home Assistant active GATT proxy
   connections through this ESP32 are disabled so they do not compete with the
   Dolphin BLE session.
