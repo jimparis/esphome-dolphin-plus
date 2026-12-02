@@ -1,0 +1,77 @@
+# dolphin_ble.yaml for a Seeed Studio XIAO ESP32-C6. All pins are 3V3 logic.
+
+substitutions:
+  device_name: dolphin-ble
+  friendly_name: Dolphin BLE
+  dolphin_mac: ""
+  wired_bus_capture_at_boot: "false"
+
+  # RF switch power, active low. Board-internal, not on a header.
+  pin_rf_switch_enable: GPIO3
+  # Antenna select: low = onboard ceramic antenna, high = U.FL connector.
+  pin_antenna_select: GPIO14
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  project:
+    name: jim.dolphin_ble
+    version: "1.0"
+  name_add_mac_suffix: true
+  on_boot:
+    # Before WiFi and BLE start, so the radio comes up on the onboard antenna.
+    priority: 800
+    then:
+      - output.turn_off: rf_switch_enable
+      - output.turn_off: antenna_select
+
+dashboard_import:
+  package_import_url: github://jimparis/esphome-dolphin-plus/dolphin_ble_xiao_esp32c6.yaml@main
+  import_full_config: false
+
+wifi:
+  ap:
+
+improv_serial:
+
+captive_portal:
+
+api:
+
+ota:
+  - platform: esphome
+
+external_components:
+  - source: github://jimparis/esphome-dolphin-plus@main
+    refresh: 10min
+    components:
+      - dolphin_ble
+
+packages:
+  dolphin_ble:
+    url: https://github.com/jimparis/esphome-dolphin-plus
+    files:
+      - packages/dolphin_ble.yaml
+    ref: main
+    refresh: 10min
+
+esp32:
+  board: seeed_xiao_esp32c6
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    # sram1_as_iram only exists on the classic ESP32.
+    advanced: !remove
+
+output:
+  - platform: gpio
+    id: rf_switch_enable
+    pin: ${pin_rf_switch_enable}
+  - platform: gpio
+    id: antenna_select
+    pin: ${pin_antenna_select}
+
+dolphin_ble:
+  # No wired-bus tap on this board, and GPIO32/33 do not exist on the C6.
+  wired_bus_tx_pin: !remove
+  wired_bus_rx_pin: !remove

@@ -54,6 +54,26 @@ Raw filter value `0x66` is a not-available indication rather than 102 percent. T
 
 The PWS advertises in-water support, but its temperature request has not yielded a valid response on the reference unit and coincides with malformed short-ACL traffic. Temperature polling is disabled until a valid response can be captured without disrupting status traffic.
 
+A Dolphin M600 (robot type 700) answers the same request, on ESP-IDF 5.5.2 and 5.5.6 with no short-ACL errors, with a checksum-valid frame carrying one status byte and no data: `ab0dfff80900010102ba`. Status `0x01` is not in the vendor app's status table for `FFF8`, which lists only `00`. Its PWS also advertises in-water support. The reply was the same on every poll while the robot was cleaning; other robot states have not been captured. Whether this model has the sensor is unclear: Maytronics describes a water temperature indicator on the refreshed M600, while retailers and the cloud integrations list temperature as M700 only.
+
+### Short-ACL traffic on ESP-IDF 5.5.3 and 5.5.4
+
+The `BT_HCI: ACL packet too short (len=5)` errors, followed by `reassemble_and_dispatch found unfinished packet for handle with start packet. Dropping old.`, come from the Bluedroid host in ESP-IDF 5.5.3 and 5.5.4, not from the power supply. `reassemble_and_dispatch()` in `components/bt/host/bluedroid/hci/packet_fragmenter.c` rejects every incoming ACL packet shorter than the 4-byte preamble plus the 2-byte L2CAP length before it checks the boundary flag. A continuation fragment has no L2CAP header, so one that carries a single byte is 5 bytes long and is freed, and the rest of that PDU is discarded when the next start packet arrives.
+
+ESP-IDF 5.5.2 has no such check. ESP-IDF 5.5.5 and 5.5.6 require the L2CAP header only on start packets, which fixes it. ESPHome 2026.6.5 builds against 5.5.4 and does not accept 5.5.5; ESPHome 2026.11.1 builds against 5.5.6. The fix is therefore to build with a current ESPHome rather than to pin a framework version. This repo still pins ESPHome 2026.6.5 in `pyproject.toml`, `uv.lock` and the firmware workflow. Moving the pin is not a one-line change: `uv lock` with `esphome==2026.11.1` fails to resolve for Intel macOS (conflicting `cryptography` requirements), so it needs `tool.uv.environments` or a different release.
+
+Measured on a XIAO ESP32-C6 with a Dolphin M600:
+
+| Build | `BT_HCI` errors |
+|---|---|
+| ESPHome 2026.6.5, ESP-IDF 5.5.4 | Several during each captured session start, then about one per 150 seconds. |
+| ESPHome 2026.6.5, ESP-IDF pinned to 5.5.2 | None in 440 seconds of logs, session start included. |
+| ESPHome 2026.11.1, ESP-IDF 5.5.6 | None in 300 seconds of steady-state logs. Session start not captured. |
+
+The classic ESP32 build compiles on ESPHome 2026.11.1 but has not been run on hardware with it. On that release the component compiles with one deprecation warning: `ESPBTDevice::address_str()` is removed in ESPHome 2027.2.0 in favour of `address_str_to()`.
+
+Which frames were lost has not been captured. A text frame with an empty payload is 21 characters, which makes a 28-byte L2CAP PDU and splits 27 + 1 at the default link-layer payload size, so empty-payload replies are the likely casualties. The short-ACL observations in the temperature and LED sections may share this cause and are worth retesting on a fixed ESP-IDF.
+
 ### LED readback
 
 Live matrix testing with the official app and ESPHome verified that data byte 155 is the active packed LED byte (e.g. `0xA2` for Constant, `0xA3` for Disco, `0x42` for 40% Constant), while bytes 156 and 157 remain `0xFF`. 
