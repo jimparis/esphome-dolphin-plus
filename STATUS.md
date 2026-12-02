@@ -54,6 +54,8 @@ Raw filter value `0x66` is a not-available indication rather than 102 percent. T
 
 The PWS advertises in-water support, but its temperature request has not yielded a valid response on the reference unit and coincides with malformed short-ACL traffic. Temperature polling is disabled until a valid response can be captured without disrupting status traffic.
 
+A Dolphin M600 (robot type 700) answers the same request, on ESP-IDF 5.5.2 and 5.5.6 with no short-ACL errors, with a checksum-valid frame carrying one status byte and no data: `ab0dfff80900010102ba`. Status `0x01` is not in the vendor app's status table for `FFF8`, which lists only `00`. Its PWS also advertises in-water support. The reply was the same on every poll while the robot was cleaning; other robot states have not been captured. Whether this model has the sensor is unclear: Maytronics describes a water temperature indicator on the refreshed M600, while retailers and the cloud integrations list temperature as M700 only.
+
 ### Short-ACL traffic on ESP-IDF 5.5.3 and 5.5.4
 
 The `BT_HCI: ACL packet too short (len=5)` errors, followed by `reassemble_and_dispatch found unfinished packet for handle with start packet. Dropping old.`, come from the Bluedroid host in ESP-IDF 5.5.3 and 5.5.4, not from the power supply. `reassemble_and_dispatch()` in `components/bt/host/bluedroid/hci/packet_fragmenter.c` rejects every incoming ACL packet shorter than the 4-byte preamble plus the 2-byte L2CAP length before it checks the boundary flag. A continuation fragment has no L2CAP header, so one that carries a single byte is 5 bytes long and is freed, and the rest of that PDU is discarded when the next start packet arrives.
